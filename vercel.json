@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "buildCommand": "",
+  "functions": {
+    "api/index.mjs": {
+      "maxDuration": 30,
+      "includeFiles": "{public/**,src/**,drizzle/**,scripts/**}"
+    }
+  },
+  "rewrites": [
+    { "source": "/(.*)", "destination": "/api/index.mjs" }
+  ]
+}

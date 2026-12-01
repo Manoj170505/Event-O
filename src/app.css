@@ -1,0 +1,100 @@
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/assets/inter.woff2") format("woff2");
+}
+:root {
+  color-scheme: light;
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+  color: #162d23;
+  background: #f4f6f2;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid #4c8b3f; outline-offset: 3px; }
+.ef-boot { min-height: 100dvh; display: grid; justify-items: center; align-content: center; gap: 1rem; color: #466253; font-size: .9rem; }
+.ef-boot-mark { width: 2rem; height: 2rem; border: .18rem solid #dbe6db; border-top-color: #24764a; border-radius: 50%; animation: ef-spin .8s linear infinite; }
+@keyframes ef-spin { to { transform: rotate(1turn); } }
+.ef-gate {
+  min-height: 100dvh;
+  padding: clamp(1.1rem, 4vw, 4rem);
+  display: grid;
+  grid-template-columns: minmax(0, .86fr) minmax(0, 1fr);
+  gap: clamp(1rem, 4vw, 4rem);
+  max-width: 100rem;
+  margin: auto;
+}
+.ef-gate-main { display: flex; flex-direction: column; min-height: calc(100dvh - 8rem); padding: .4rem clamp(.1rem, 4vw, 3rem); }
+.ef-gate-wordmark { display: flex; gap: .7rem; align-items: center; color: #172e24; font-weight: 760; font-size: 1.32rem; letter-spacing: -.05em; text-decoration: none; width: fit-content; }
+.ef-gate-wordmark img { width: 2.45rem; height: 2.45rem; }
+.ef-gate-content { margin: auto 0; padding: 3rem 0; max-width: 27rem; }
+.ef-gate-content h1 { font-size: clamp(2.25rem, 4.8vw, 4.7rem); line-height: .98; letter-spacing: -.08em; margin: 0 0 1.3rem; }
+.ef-gate-content p { line-height: 1.65; color: #50665a; margin: 0 0 1.55rem; }
+.ef-gate-button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  border: 1px solid #153b2b;
+  border-radius: .65rem;
+  min-height: 3rem;
+  padding: .65rem 1.2rem;
+  background: #153b2b;
+  color: white;
+  text-decoration: none;
+  font-weight: 670;
+}
+.ef-gate-button:hover { background: #22563d; }
+.ef-gate-button:disabled { opacity: .65; cursor: progress; }
+.ef-auth-form { display: grid; gap: .95rem; margin-bottom: 1.25rem; }
+.ef-auth-field { display: grid; gap: .35rem; font-size: .88rem; font-weight: 600; color: #243f33; }
+.ef-auth-field input {
+  width: 100%;
+  min-height: 2.85rem;
+  padding: .6rem .85rem;
+  border: 1px solid #cad6cd;
+  border-radius: .6rem;
+  background: #ffffff;
+  color: #162d23;
+  font-weight: 450;
+}
+.ef-auth-field input:focus { border-color: #197243; outline: 2px solid #19724333; outline-offset: 0; }
+.ef-auth-error {
+  margin: 0;
+  padding: .65rem .8rem;
+  border-radius: .55rem;
+  background: #fff2ef;
+  border: 1px solid #f0d0c9;
+  color: #932c1f;
+  font-size: .88rem;
+}
+.ef-auth-error:empty { display: none; }
+.ef-gate-foot { padding-top: .5rem; color: #53685b; font-size: .88rem; }
+.ef-gate-foot a { color: #235e3d; text-underline-offset: .22rem; }
+.ef-gate-art {
+  min-height: 32rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: clamp(1.25rem, 4vw, 3rem);
+  color: #fff;
+  border-radius: 1.25rem;
+  background: linear-gradient(180deg, #102e24 0%, #0d2a1d18 46%, #0d291df0 100%), url("/assets/expo-hero.webp") center center / cover;
+}
+.ef-gate-art img { width: min(11rem, 55%); margin-bottom: auto; border-radius: .45rem; background: white; padding: .45rem; }
+.ef-gate-art h2 { font-size: clamp(1.85rem, 3.6vw, 3.6rem); line-height: 1; letter-spacing: -.06em; max-width: 26rem; margin: 2rem 0 .75rem; text-wrap: balance; }
+.ef-gate-art p { margin: 0; color: #edf2e8; font-size: 1rem; line-height: 1.5; }
+@media (max-width: 720px) {
+  .ef-gate { grid-template-columns: 1fr; }
+  .ef-gate-main { min-height: 26rem; }
+  .ef-gate-art { min-height: 22rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; }
+}
