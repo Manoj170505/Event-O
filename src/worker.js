@@ -35,7 +35,7 @@ export function createWorker(serveAsset) {
           if (pathname === "/api/delivery/status" && request.method === "GET") {
             if (actor?.role !== "owner") return secureHeaders(json({error: "Only the platform owner can view delivery settings."}, 403));
             const whatsapp = env.WAMOSY_API_KEY?.trim()
-              ? {whatsappConfigured: true, whatsappProvider: "wamosy", whatsappTemplateId: String(env.WAMOSY_TEMPLATE_ID || "61").trim()}
+              ? {whatsappConfigured: true, whatsappProvider: "wamosy", whatsappTemplateId: String(env.WAMOSY_TEMPLATE_ID || "76").trim()}
               : (env.WHATSAPP_TOKEN?.trim() && env.WHATSAPP_PHONE_ID?.trim() && env.WHATSAPP_TEMPLATE?.trim())
                 ? {whatsappConfigured: true, whatsappProvider: "meta", whatsappTemplateId: env.WHATSAPP_TEMPLATE.trim()}
                 : {whatsappConfigured: false, whatsappProvider: null, whatsappTemplateId: null};

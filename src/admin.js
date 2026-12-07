@@ -646,7 +646,7 @@ export function renderAdmin(root, session) {
   function passEmailBody() {
     const info = state.deliveryInfo;
     const whatsappRow = info?.whatsappConfigured
-      ? `<div><dt>WhatsApp provider</dt><dd>${info.whatsappProvider === 'wamosy' ? `Wamosy (Template #${safe(info.whatsappTemplateId || '61')})` : `Meta Cloud API (${safe(info.whatsappTemplateId || '')})`}</dd></div>`
+      ? `<div><dt>WhatsApp provider</dt><dd>${info.whatsappProvider === 'wamosy' ? `Wamosy (Template #${safe(info.whatsappTemplateId || '76')})` : `Meta Cloud API (${safe(info.whatsappTemplateId || '')})`}</dd></div>`
       : `<div><dt>WhatsApp provider</dt><dd>Not configured</dd></div>`;
     if (info?.provider === 'nodemailer') {
       return `<dl class="kv">
@@ -686,7 +686,7 @@ export function renderAdmin(root, session) {
       <label class="toggle-row">
         <div>
           <strong>Send QR visitor pass on WhatsApp</strong>
-          <small data-whatsapp-toggle-note>${whatsappEnabled ? 'Enabled — sends the WhatsApp template with visitor name, event name, and QR header image on registration.' : 'Disabled — no WhatsApp message is sent on registration.'}</small>
+          <small data-whatsapp-toggle-note>${whatsappEnabled ? 'Enabled — sends the WhatsApp template with visitor name, registration ID, event dates, and QR header image on registration.' : 'Disabled — no WhatsApp message is sent on registration.'}</small>
         </div>
         <span class="toggle-switch">
           <input type="checkbox" name="whatsappPassEnabled" ${whatsappEnabled ? 'checked' : ''} data-whatsapp-toggle>
@@ -1232,7 +1232,7 @@ export function renderAdmin(root, session) {
       const note = root.querySelector('[data-whatsapp-toggle-note]');
       if (note) {
         note.textContent = target.checked
-          ? 'Enabled — sends the WhatsApp template with visitor name, event name, and QR header image on registration.'
+          ? 'Enabled — sends the WhatsApp template with visitor name, registration ID, event dates, and QR header image on registration.'
           : 'Disabled — no WhatsApp message is sent on registration.';
       }
     }

@@ -1330,13 +1330,15 @@ async function servePassQrPng(registration, event, env) {
 async function sendPassWhatsApp(registration, event, passUrl, env) {
   if (whatsappBackend(env) === 'wamosy') {
     const apiKey = env.WAMOSY_API_KEY.trim();
-    const templateId = String(env.WAMOSY_TEMPLATE_ID || '61').trim();
+    const rawTemplateId = String(env.WAMOSY_TEMPLATE_ID || '76').trim();
+    const templateId = /^\d+$/.test(rawTemplateId) ? Number(rawTemplateId) : rawTemplateId;
     const headerImageUrl = await ensurePassQrUrl(registration, event, passUrl, env);
+    const eventDates = passDates(event) || 'TBA';
     const payload = {
       template_id: templateId,
       recipient_phone: registration.whatsapp.replace(/\D/g, ''),
       recipient_name: registration.name,
-      params_json: JSON.stringify([registration.name, event.name]),
+      params_json: JSON.stringify([registration.name, registration.id, eventDates]),
       header_image_url: headerImageUrl,
     };
     const response = await fetch(`https://wamosy.com/a${encodeURIComponent(apiKey)}/sent-message`, {

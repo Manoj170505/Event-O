@@ -36,7 +36,7 @@ async function initRuntime() {
     WHATSAPP_TEMPLATE_LANGUAGE: process.env.WHATSAPP_TEMPLATE_LANGUAGE || "en",
     WHATSAPP_API_VERSION: process.env.WHATSAPP_API_VERSION || "v23.0",
     WAMOSY_API_KEY: process.env.WAMOSY_API_KEY || "",
-    WAMOSY_TEMPLATE_ID: process.env.WAMOSY_TEMPLATE_ID || "61",
+    WAMOSY_TEMPLATE_ID: process.env.WAMOSY_TEMPLATE_ID || "76",
     AWS_REGION: process.env.AWS_REGION || "",
     AWS_ACCESS_KEY_ID: process.env.AWS_ACCESS_KEY_ID || "",
     AWS_SECRET_ACCESS_KEY: process.env.AWS_SECRET_ACCESS_KEY || "",
