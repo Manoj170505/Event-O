@@ -37,6 +37,7 @@ async function initRuntime() {
     WHATSAPP_API_VERSION: process.env.WHATSAPP_API_VERSION || "v23.0",
     WAMOSY_API_KEY: process.env.WAMOSY_API_KEY || "",
     WAMOSY_TEMPLATE_ID: process.env.WAMOSY_TEMPLATE_ID || "76",
+    WHATSAPP_DELAY_MS: process.env.WHATSAPP_DELAY_MS || "5000",
     AWS_REGION: process.env.AWS_REGION || "",
     AWS_ACCESS_KEY_ID: process.env.AWS_ACCESS_KEY_ID || "",
     AWS_SECRET_ACCESS_KEY: process.env.AWS_SECRET_ACCESS_KEY || "",
@@ -118,12 +119,12 @@ export default async function handler(req, res) {
     const cookies = response.headers.getSetCookie?.() || [];
     if (cookies.length) outHeaders["set-cookie"] = cookies;
 
-    // On Vercel serverless, wait briefly for background email/WhatsApp/S3 tasks so they aren't frozen before completing
+    // On Vercel serverless, wait for background email/WhatsApp/S3 tasks (including 5s staggered sends) before ending
     const bodyBuf = response.body ? Buffer.from(await response.arrayBuffer()) : null;
     if (pending.length) {
       await Promise.race([
         Promise.allSettled(pending),
-        new Promise((resolve) => setTimeout(resolve, 12_000)),
+        new Promise((resolve) => setTimeout(resolve, 25_000)),
       ]);
     }
 

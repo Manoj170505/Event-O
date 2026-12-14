@@ -11,7 +11,11 @@ const FIELD_TYPES = [
 ];
 const TOKEN_REGEX = /^[A-Za-z0-9_-]{43}$/;
 const MAX_JSON_BYTES = 1_800_000;
-const DELIVERY_LEASE_MS = 90_000;
+const DELIVERY_LEASE_MS = 180_000;
+const WHATSAPP_DELAY_MS = 5000;
+const WHATSAPP_PACING_SCOPE = 'whatsapp:pacing';
+const WHATSAPP_PACING_WINDOW = 0;
+let localWhatsAppNextAt = 0;
 
 class ApiError extends Error {
   constructor(status, message, code = 'invalid_request') {
@@ -444,7 +448,7 @@ async function limitRegistration(db, request, event) {
     RETURNING count
   `).bind(scope, window).first();
   if (Math.random() < 0.012) {
-    await db.prepare('DELETE FROM request_quota WHERE window < ?').bind(window - 120).run();
+    await db.prepare('DELETE FROM request_quota WHERE window > 0 AND window < ?').bind(window - 120).run();
   }
   if (result.count > 90) {
     throw new ApiError(429, 'Too many registration attempts. Try again in one minute.', 'rate_limited');
@@ -1168,9 +1172,16 @@ async function dispatchDelivery(request, db, event, registration, channel, claim
       await limitRecipient(db, registration.email);
       providerId = await sendPassEmail(registration, event, passUrl, env);
     } else {
+      await waitForWhatsAppSlot(db, env);
+      const stillActive = await db.prepare('SELECT status, whatsapp FROM registrations WHERE id = ?')
+        .bind(registration.id).first();
+      if (stillActive?.status !== 'active' || stillActive.whatsapp !== registration.whatsapp) {
+        throw new Error('Delivery contact changed.');
+      }
       providerId = await sendPassWhatsApp(registration, event, passUrl, env);
     }
-  } catch {
+  } catch (error) {
+    console.warn(`Pass ${channel} delivery failed:`, error?.message || error?.name || 'unknown error');
     await completeDelivery(db, claim, 'failed', null);
     return 'failed';
   }
@@ -1327,6 +1338,37 @@ async function servePassQrPng(registration, event, env) {
   });
 }
 
+async function waitForWhatsAppSlot(db, env) {
+  const configured = Number(env?.WHATSAPP_DELAY_MS);
+  const gapMs = Number.isFinite(configured) && configured >= 0 ? configured : WHATSAPP_DELAY_MS;
+  if (!gapMs) return;
+  let sendAt;
+  const now = Date.now();
+  if (db) {
+    try {
+      const scheduled = await db.prepare(`
+        INSERT INTO request_quota (scope, window, count)
+        VALUES (?, ?, ?)
+        ON CONFLICT (scope, window) DO UPDATE SET count = MAX(excluded.count, request_quota.count + ?)
+        RETURNING count
+      `).bind(WHATSAPP_PACING_SCOPE, WHATSAPP_PACING_WINDOW, now, gapMs).first('count');
+      if (Number.isFinite(scheduled)) {
+        sendAt = scheduled;
+        localWhatsAppNextAt = Math.max(localWhatsAppNextAt, scheduled + gapMs);
+      }
+    } catch (error) {
+      console.warn('WhatsApp pacing reservation failed, using local timer:', error?.message || error?.name);
+    }
+  }
+  if (!Number.isFinite(sendAt)) {
+    const fallbackNow = Date.now();
+    sendAt = Math.max(fallbackNow, localWhatsAppNextAt);
+    localWhatsAppNextAt = sendAt + gapMs;
+  }
+  const waitMs = sendAt - Date.now();
+  if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+}
+
 async function sendPassWhatsApp(registration, event, passUrl, env) {
   if (whatsappBackend(env) === 'wamosy') {
     const apiKey = env.WAMOSY_API_KEY.trim();
@@ -1348,16 +1390,23 @@ async function sendPassWhatsApp(registration, event, passUrl, env) {
       signal: AbortSignal.timeout(12_000),
     });
     const rawText = await response.text().catch(() => '');
-    if (!response.ok) {
-      console.warn('Wamosy WhatsApp delivery rejected:', response.status, rawText.slice(0, 200));
-      throw new Error('WhatsApp delivery was rejected.');
-    }
+    let result = null;
     try {
-      const result = JSON.parse(rawText);
-      return shortText(String(result.message_id || result.id || result.data?.id || 'wamosy-sent'), 200) || null;
+      result = rawText ? JSON.parse(rawText) : null;
     } catch {
-      return 'wamosy-sent';
+      result = null;
     }
+    const rejected = !response.ok
+      || result?.response === 'error'
+      || result?.status === 'failed'
+      || result?.status === 'error'
+      || Boolean(result?.error)
+      || (result && Object.hasOwn(result, 'message_id') && !result.message_id);
+    if (rejected) {
+      console.warn('Wamosy WhatsApp delivery rejected:', response.status, rawText.slice(0, 300));
+      throw new Error(shortText(result?.message || result?.error, 200) || 'WhatsApp delivery was rejected.');
+    }
+    return shortText(String(result?.message_id || result?.id || result?.data?.id || 'wamosy-sent'), 200) || null;
   }
 
   const phoneId = String(env.WHATSAPP_PHONE_ID);
