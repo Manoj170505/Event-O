@@ -31,4 +31,4 @@ export async function discoverAssets(dir = "public/assets", prefix = "/assets") 
   return assets;
 }
 
-export const browserModules = ["app", "admin", "visitor", "desk"];
+export const browserModules = ["app", "admin", "visitor", "desk", "qr", "exhibitor"];

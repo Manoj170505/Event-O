@@ -12,7 +12,21 @@ export const DEFAULT_FIELDS = [
 export const DEFAULT_PRIVACY =
   'Your details are used to issue your visitor pass and manage attendance at this event. Your pass QR code contains a random token.';
 
+export const DEFAULT_EXHIBITOR_FIELDS = [
+  { key: 'name', label: 'Contact name', type: 'text', required: true, options: [] },
+  { key: 'organization', label: 'Business name', type: 'text', required: true, options: [] },
+  { key: 'email', label: 'Account email', type: 'email', required: true, options: [] },
+  { key: 'mobile', label: 'Mobile number', type: 'tel', required: true, options: [] },
+  { key: 'description', label: 'Products or services', type: 'textarea', required: false, options: [] },
+];
+
 export const EVENT_DEFAULTS = {
+  prebuiltQrEnabled: false,
+  exhibitorsEnabled: false,
+  exhibitorApprovalRequired: true,
+  exhibitorShareContacts: false,
+  exhibitorFields: DEFAULT_EXHIBITOR_FIELDS,
+  exhibitorPrivacy: 'Your details are used to manage your exhibitor application, stall assignment and portal access. Only scan visitors who agree to share their details with your stall.',
   tagline: '',
   description: '',
   venue: '',

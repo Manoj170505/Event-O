@@ -23,11 +23,11 @@ export function json(data, status = 200, extraHeaders = {}) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store", ...extraHeaders } });
 }
 
-async function hashCode(code) {
+export async function hashCode(code) {
   return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(code))));
 }
 
-async function hashPassword(password) {
+export async function hashPassword(password) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
   const derived = new Uint8Array(await crypto.subtle.deriveBits(
@@ -38,7 +38,7 @@ async function hashPassword(password) {
   return `pbkdf2_sha256$${PBKDF2_ITERATIONS}$${hex(salt)}$${hex(derived)}`;
 }
 
-async function verifyPassword(password, stored) {
+export async function verifyPassword(password, stored) {
   const parts = String(stored || "").split("$");
   if (parts.length !== 4 || parts[0] !== "pbkdf2_sha256") return false;
   const iterations = Number(parts[1]);

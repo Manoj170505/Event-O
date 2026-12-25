@@ -17,6 +17,7 @@ const drawings = {
 };
 
 const states = {
+  needs_assignment: { name: 'Link a QR tag', icon: 'qr', mood: 'pending', summary: 'Visitor found. Scan an unused physical QR tag to link it and confirm attendance.' },
   verified: { name: 'Verified · Present', icon: 'check', mood: 'present', summary: 'Attendance recorded successfully.' },
   duplicate: { name: 'Already checked in', icon: 'clock', mood: 'duplicate', summary: 'This visitor already has a confirmed check-in for this entry period.' },
   invalid: { name: 'Invalid pass', icon: 'close', mood: 'invalid', summary: 'Check the code or find the registration by name, mobile number, or visitor ID.' },
@@ -58,6 +59,7 @@ async function request(path, options) {
 }
 
 function queueToken(value) {
+  if (/^EFQ-[\w-]{43}$/.test(value)) return value;
   return /^[\w-]{43}$/.test(value) ? value : value.match(/(?:^|\/)pass\/([\w-]{43})(?:[/?#]|$)/)?.[1];
 }
 
@@ -221,6 +223,13 @@ function deskPage(event, actor, events = []) {
         <div class="efd-result" id="efd-result" aria-live="polite">
           <div class="efd-result-empty">${icon('scan')}<strong>Ready to verify</strong><p>The check-in status and visitor details appear here.</p></div>
         </div>
+        <form id="efd-qr-assignment" class="efd-qr-assignment" hidden>
+          <strong id="efd-qr-person"></strong><p>Scan the preprinted tag with the camera, upload its QR image, or paste its code below. Attendance is confirmed only after linking.</p>
+          <label for="efd-qr-code">Prebuilt QR code</label><input id="efd-qr-code" autocomplete="off" placeholder="EFQ-…" required>
+          <button class="efd-button efd-primary" type="submit">Link tag &amp; check in</button>
+          <button class="efd-button" id="efd-qr-cancel" type="button">Cancel linking</button>
+        </form>
+        <div id="efd-qr-issued" hidden></div>
         <div class="efd-pending" id="efd-sync" hidden><p id="efd-sync-text"></p><button type="button" class="efd-button" id="efd-sync-button">Sync pending scans</button></div>
       </section>
       <section class="efd-card efd-side-card" aria-labelledby="efd-activity-title">
@@ -297,6 +306,32 @@ export async function renderDesk(root, slug, actor) {
   let syncing = false;
   let lastToken;
   let emptyFrames = 0;
+  let pendingVisitor = null;
+  let issuedTag = null;
+  select('qr-assignment').addEventListener('submit', e => {
+    e.preventDefault();
+    void verify({ token: select('qr-code').value.trim() });
+  });
+  select('qr-cancel').onclick = () => {
+    pendingVisitor = null;
+    select('qr-assignment').hidden = true;
+    select('qr-code').value = '';
+    lastToken = undefined;
+    renderResult(result, 'pending', null, null, 'Linking cancelled. No new attendance was recorded. Scan another visitor pass.');
+  };
+  select('qr-issued').addEventListener('click', async e => {
+    const button = e.target.closest('button');
+    if (!button || !issuedTag) return;
+    button.disabled = true;
+    try {
+      const { openQrPrint } = await import('/assets/qr.js');
+      const tag = issuedTag;
+      openQrPrint(event, [tag], jobId => request(`${url}/qrs/print`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tokens: [tag.token], jobId }),
+      }));
+    } catch (error) { showFeedback(error.message, true); }
+    finally { button.disabled = false; }
+  });
 
   select('desk-name').textContent = desk;
   select('event-picker')?.addEventListener('change', (changeEvent) => {
@@ -381,6 +416,19 @@ export async function renderDesk(root, slug, actor) {
 
   async function verify(payload, office = desk, fromQueue = false) {
     if (inFlight) return false;
+    const linking = pendingVisitor;
+    if (linking) {
+      if (!/^EFQ-[\w-]{43}$/.test(payload.token || '')) {
+        showFeedback('Scan an unused prebuilt QR tag for this visitor, or cancel linking first.', true);
+        return false;
+      }
+      if (!navigator.onLine) {
+        showFeedback('Reconnect before assigning this physical QR. The visitor has not been checked in.', true);
+        return false;
+      }
+      payload = { visitorId: linking.id, assignQr: payload.token, ...(linking.capturedAt ? { capturedAt: linking.capturedAt } : {}) };
+      office = linking.office;
+    }
     const attemptedAt = new Date().toISOString();
     if (!navigator.onLine && payload.token) {
       queueScan(payload.token, office, attemptedAt);
@@ -391,13 +439,34 @@ export async function renderDesk(root, slug, actor) {
     const activeControls = root.querySelectorAll('#efd-token-form button:not(:disabled), #efd-find-form button:not(:disabled), #efd-matches button:not(:disabled)');
     for (const button of activeControls) button.disabled = true;
     try {
-      const { status, visitor, checkedAt, attendanceDate } = await request(`${url}/check-in`, {
+      const { status, visitor, checkedAt, attendanceDate, handtag } = await request(`${url}/check-in`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...payload, desk: office }),
       });
+      if (status === 'needs_assignment') {
+        pendingVisitor = { id: visitor.id, sourceToken: payload.token, capturedAt: payload.capturedAt, office };
+        select('qr-person').textContent = `Assign tag to ${visitor.name} (${visitor.id})`;
+        select('qr-assignment').hidden = false;
+        select('qr-code').value = '';
+        select('qr-issued').hidden = true;
+        issuedTag = null;
+        renderResult(result, status, visitor);
+        revealResult();
+        return false;
+      }
       if (!Object.hasOwn(states, status) || status === 'pending' || status === 'error') {
         throw new Error('The server could not confirm the check-in.');
       }
       renderResult(result, status, visitor, checkedAt, null, attendanceDate);
+      if (linking && ['verified', 'duplicate'].includes(status)) {
+        if (linking.sourceToken) queued.delete(queueToken(linking.sourceToken));
+        pendingVisitor = null;
+        select('qr-assignment').hidden = true;
+        select('qr-code').value = '';
+        persistQueue(slug, queued);
+      }
+      issuedTag = ['verified', 'duplicate'].includes(status) ? handtag : null;
+      select('qr-issued').hidden = !issuedTag;
+      select('qr-issued').innerHTML = issuedTag ? `<p><strong>${esc(issuedTag.label)}</strong> linked to this visitor.</p><button type="button" class="efd-button">Print QR tag</button>` : '';
       if (status === 'verified') {
         checkedHere.unshift({ visitor, checkedAt: checkedAt || new Date().toISOString(), office });
         if (checkedHere.length > 15) checkedHere.length = 15;
@@ -427,7 +496,7 @@ export async function renderDesk(root, slug, actor) {
   }
 
   async function syncPending() {
-    if (syncing || inFlight || !navigator.onLine || queued.size === 0) return;
+    if (syncing || inFlight || pendingVisitor || !navigator.onLine || queued.size === 0) return;
     syncing = true;
     refreshQueue();
     try {

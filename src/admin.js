@@ -34,6 +34,8 @@ const sections = {
   forms: ['Registration forms', 'file'],
   visitors: ['Visitor database', 'users'],
   reports: ['Reports', 'chart'],
+  qrs: ['Prebuilt QRs', 'scan'],
+  exhibitors: ['Exhibitors', 'users'],
   staff: ['Staff access', 'shield'],
   settings: ['Event settings', 'settings']
 };
@@ -546,7 +548,7 @@ export function renderAdmin(root, session) {
       <a class="brand" href="#overview"><span class="brand-icon">${icon('logo')}</span>EventFlow</a>
       <div class="nav-title">Workspace</div>
       <nav class="side-nav">
-        ${deskOnly() ? sideLink('events') : ['overview','events','forms','visitors','reports'].map(sideLink).join('')}
+        ${deskOnly() ? sideLink('events') : ['overview','events','forms','visitors','reports','qrs','exhibitors'].map(sideLink).join('')}
         ${event ? `<a class="side-link" href="${safe(deskLink(event))}">${icon('scan')}QR check-in desk</a>` : ''}
       </nav>
       ${!deskOnly() ? `<div class="nav-title">Management</div><nav class="side-nav">${sideLink('settings')}${owner() ? sideLink('staff') : ''}</nav>` : ''}
@@ -800,6 +802,8 @@ export function renderAdmin(root, session) {
     if (!event || view === 'overview') return dashboard(event);
     if (view === 'visitors') return visitorsPage(event);
     if (view === 'reports') return reportsPage(event);
+    if (view === 'qrs') return title('Prebuilt QRs', eventName(event), eventPicker()) + '<div data-qr-inventory></div>';
+    if (view === 'exhibitors') return title('Exhibitors', eventName(event), eventPicker()) + '<div data-exhibitor-admin></div>';
     return title('Registration forms', eventName(event), eventPicker()) + formBuilder(event, state.fields);
   }
 
@@ -1004,6 +1008,17 @@ export function renderAdmin(root, session) {
 
   async function loadView() {
     const view = selectedView();
+    if (view === 'exhibitors' && currentEvent()) {
+      const slot = root.querySelector('[data-exhibitor-admin]'), event = currentEvent();
+      const { mountExhibitorAdmin } = await import('/assets/exhibitor-admin.js');
+      if (slot?.isConnected) await mountExhibitorAdmin(slot, event, setEvent);
+    }
+    if (view === 'qrs' && currentEvent()) {
+      const slot = root.querySelector('[data-qr-inventory]');
+      const event = currentEvent();
+      const { mountQrInventory } = await import('/assets/qr.js');
+      if (slot?.isConnected) await mountQrInventory(slot, event, setEvent);
+    }
     if (view === 'overview') await Promise.all([loadStats(), loadVisitors()]);
     if (view === 'visitors') await loadVisitors();
     if (view === 'reports') await loadStats();

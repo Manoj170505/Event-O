@@ -71,6 +71,28 @@ export async function createTursoDatabase(rawUrl, authToken, migrationsDir = joi
     return result;
   }
 
+  // Conditional Hrana steps keep D1-style batches atomic, including on failure.
+  // https://github.com/tursodatabase/libsql/blob/main/docs/HRANA_1_SPEC.md
+  async function atomicBatch(statements) {
+    const steps = [{ stmt: { sql: 'BEGIN IMMEDIATE' } }];
+    for (const stmt of statements) {
+      steps.push({ condition: { type: 'ok', step: steps.length - 1 }, stmt });
+    }
+    const commit = steps.length;
+    steps.push({ condition: { type: 'ok', step: commit - 1 }, stmt: { sql: 'COMMIT' } });
+    steps.push({ condition: { type: 'and', conds: [
+      { type: 'ok', step: 0 }, { type: 'not', cond: { type: 'ok', step: commit } },
+    ] }, stmt: { sql: 'ROLLBACK' } });
+    const [, result] = await pipeline([
+      { type: 'execute', stmt: { sql: 'PRAGMA foreign_keys = ON' } },
+      { type: 'batch', batch: { steps } },
+    ]);
+    const error = result.step_errors?.find(Boolean);
+    if (error) throw new Error(error.message || 'Turso transaction failed');
+    if (!result.step_results?.[commit]) throw new Error('Turso transaction did not commit');
+    return result.step_results.slice(1, commit);
+  }
+
   // Apply numbered SQL migrations once
   await execOne("CREATE TABLE IF NOT EXISTS _local_migrations (name TEXT PRIMARY KEY)");
   const appliedResult = await execOne("SELECT name FROM _local_migrations");
@@ -80,12 +102,10 @@ export async function createTursoDatabase(rawUrl, authToken, migrationsDir = joi
     if (applied.has(file)) continue;
     const sql = await readFile(join(migrationsDir, file), "utf8");
     const stmts = splitSqlStatements(sql);
-    const reqs = [
-      { type: "execute", stmt: { sql: "PRAGMA foreign_keys = ON" } },
-      ...stmts.map((s) => ({ type: "execute", stmt: { sql: s } })),
-      { type: "execute", stmt: { sql: "INSERT OR IGNORE INTO _local_migrations (name) VALUES (?)", args: [toTursoArg(file)] } },
-    ];
-    await pipeline(reqs);
+    await atomicBatch([
+      ...stmts.map(sql => ({ sql })),
+      { sql: 'INSERT OR IGNORE INTO _local_migrations (name) VALUES (?)', args: [toTursoArg(file)] },
+    ]);
   }
 
   function prepare(query) {
@@ -127,15 +147,8 @@ export async function createTursoDatabase(rawUrl, authToken, migrationsDir = joi
     prepare,
     async batch(statements) {
       if (!statements.length) return [];
-      const reqs = [
-        { type: "execute", stmt: { sql: "PRAGMA foreign_keys = ON" } },
-        ...statements.map((stmt) => ({
-          type: "execute",
-          stmt: { sql: stmt.query, args: stmt.inputs.map(toTursoArg) },
-        })),
-      ];
-      const rawResults = await pipeline(reqs);
-      return rawResults.slice(1).map((res) => ({
+      const rawResults = await atomicBatch(statements.map(stmt => ({ sql: stmt.query, args: stmt.inputs.map(toTursoArg) })));
+      return rawResults.map((res) => ({
         results: parseRows(res),
         success: true,
         meta: {

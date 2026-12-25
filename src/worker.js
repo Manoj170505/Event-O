@@ -1,5 +1,6 @@
 import {getActor, handleAuth, json} from "./auth.js";
 import {handleApi} from "./api.js";
+import {handleExhibitorPortal} from "./exhibitors.js";
 
 function secureHeaders(response) {
   const headers = new Headers(response.headers);
@@ -28,6 +29,7 @@ export function createWorker(serveAsset) {
           if (mutation && ((origin && origin !== url.origin) || request.headers.get("sec-fetch-site") === "cross-site")) {
             return secureHeaders(json({error: "Open the request from EventFlow."}, 403));
           }
+          if (pathname.startsWith('/api/exhibitor/')) return secureHeaders(await handleExhibitorPortal(request, env, ctx));
           const actor = publicPath ? null : await getActor(request, env);
           const auth = publicPath ? null : await handleAuth(request, env, actor, pathname);
           if (auth) return secureHeaders(auth);

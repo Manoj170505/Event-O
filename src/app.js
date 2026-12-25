@@ -143,6 +143,10 @@ function renderJoinGate(authenticated) {
 
 async function start() {
   const [, route, key] = location.pathname.split("/");
+  if (route === 'exhibit' || route === 'exhibitor') {
+    const { renderExhibitor } = await import('/assets/exhibitor.js');
+    return renderExhibitor(root, route === 'exhibit' ? decodeURIComponent(key || '') : null, route === 'exhibitor' && key === 'setup');
+  }
   if (route === "register" || route === "pass") {
     if (!key) return gate("Page unavailable", "Open the complete registration or pass link provided by your event organizer.");
     const { renderVisitor } = await import("/assets/visitor.js");

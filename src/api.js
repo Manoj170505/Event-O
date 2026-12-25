@@ -1,6 +1,8 @@
 import { createPassAttachment, createQrPngBytes, passDates } from './email-pass.js';
 import { deleteObject, getObject, headBucket, listObjects, presignGetObject, putObject, s3Config } from './s3.js';
-import { DEFAULT_FIELDS, EVENT_DEFAULTS, seedDatabase } from './schema.js';
+import { DEFAULT_FIELDS, DEFAULT_EXHIBITOR_FIELDS, EVENT_DEFAULTS, seedDatabase } from './schema.js';
+import { ExhibitorError, registerExhibitor, manageExhibitors } from './exhibitors.js';
+import { handleQrInventory, QrError, qrToken, qrRecord } from './prebuilt-qrs.js';
 
 const CODES = ['draft', 'published', 'active', 'closed', 'inactive', 'archived'];
 const PUBLIC_STATUSES = ['published', 'active', 'closed'];
@@ -206,6 +208,13 @@ function normalizeEvent(body, previous) {
   if (!['mobile', 'email', 'mobile_or_email', 'none'].includes(duplicateRule)) {
     throw new ApiError(400, 'Choose a supported duplicate registration rule.');
   }
+  const exhibitorFields = normalizeFields(candidate.exhibitorFields);
+  if (exhibitorFields.some(field => ['username', 'password', 'consent'].includes(field.key))) throw new ApiError(400, 'Username, password and consent are reserved exhibitor fields.');
+  for (const key of ['name', 'organization', 'email']) {
+    let field = exhibitorFields.find(field => field.key === key);
+    if (!field) { field = { ...DEFAULT_EXHIBITOR_FIELDS.find(field => field.key === key) }; exhibitorFields.push(field); }
+    field.required = true; field.type = key === 'email' ? 'email' : 'text';
+  }
   return {
     id: previous?.id ?? crypto.randomUUID(),
     slug,
@@ -214,6 +223,12 @@ function normalizeEvent(body, previous) {
     startsOn,
     endsOn,
     settings: {
+      prebuiltQrEnabled: candidate.prebuiltQrEnabled === true,
+      exhibitorsEnabled: candidate.exhibitorsEnabled === true,
+      exhibitorApprovalRequired: candidate.exhibitorApprovalRequired !== false,
+      exhibitorShareContacts: candidate.exhibitorShareContacts === true,
+      exhibitorFields,
+      exhibitorPrivacy: shortText(candidate.exhibitorPrivacy, 3000) || EVENT_DEFAULTS.exhibitorPrivacy,
       tagline: shortText(candidate.tagline, 180),
       description: shortText(candidate.description, 3000),
       venue: shortText(candidate.venue, 180),
@@ -671,6 +686,7 @@ async function deleteEventRecord(db, event, env, ctx) {
     }
   }
   await db.batch([
+    db.prepare('DELETE FROM prebuilt_qrs WHERE event_id = ?').bind(event.id),
     db.prepare('DELETE FROM notification_logs WHERE event_id = ?').bind(event.id),
     db.prepare('DELETE FROM attendance WHERE event_id = ?').bind(event.id),
     db.prepare('DELETE FROM scan_logs WHERE event_id = ?').bind(event.id),
@@ -704,6 +720,7 @@ async function deleteVisitorRecord(db, event, id, actor, env, ctx) {
   const existing = await visitorRow(db, event.id, id);
   const now = new Date().toISOString();
   await db.batch([
+    db.prepare("UPDATE prebuilt_qrs SET visitor_id = NULL, status = 'void' WHERE event_id = ? AND visitor_id = ?").bind(event.id, existing.id),
     db.prepare('DELETE FROM notification_logs WHERE event_id = ? AND visitor_id = ?').bind(event.id, existing.id),
     db.prepare('DELETE FROM attendance WHERE event_id = ? AND visitor_id = ?').bind(event.id, existing.id),
     db.prepare('DELETE FROM scan_logs WHERE event_id = ? AND visitor_id = ?').bind(event.id, existing.id),
@@ -760,8 +777,14 @@ async function checkIn(db, event, body, actor) {
   };
   const visitorId = shortText(body.visitorId, 100) || shortText(body.id, 100);
   const token = tokenFromInput(body.token || body.code);
+  const tagInput = qrToken(body.token || body.code);
   let visitor;
-  if (token) {
+  if (tagInput) {
+    const tag = await db.prepare('SELECT * FROM prebuilt_qrs WHERE token = ?').bind(tagInput).first();
+    if (tag && tag.event_id !== event.id) return json({ status: 'wrong_event', visitor: null });
+    if (!tag || tag.status !== 'assigned') return json({ status: 'invalid', visitor: null });
+    visitor = { id: tag.visitor_id, event_id: tag.event_id };
+  } else if (token) {
     visitor = await db.prepare('SELECT id, event_id FROM registrations WHERE token = ?').bind(token).first();
   } else if (visitorId) {
     visitor = await db.prepare('SELECT id, event_id FROM registrations WHERE id = ?').bind(visitorId).first();
@@ -773,15 +796,39 @@ async function checkIn(db, event, body, actor) {
   }
 
   const { id, eventId, day, now, capturedAt, actorId, desk } = attempt;
-  const [inserted, logged, loaded] = await db.batch([
+  const currentVisitor = await visitorRow(db, event.id, visitor.id);
+  if (currentVisitor.status === 'cancelled' || ['inactive', 'archived'].includes(event.status)) {
+    return json({ status: 'cancelled', visitor: visitorFromRow(currentVisitor, actor) });
+  }
+  const assigned = await db.prepare("SELECT * FROM prebuilt_qrs WHERE event_id = ? AND visitor_id = ? AND status = 'assigned'").bind(event.id, visitor.id).first();
+  const requestedTag = qrToken(body.assignQr);
+  if (body.assignQr && !requestedTag) throw new ApiError(400, 'Scan a valid prebuilt QR code.');
+  if (assigned && requestedTag && assigned.token !== requestedTag) throw new ApiError(409, 'This visitor already has a different QR. Use their existing tag.');
+  if (!event.prebuiltQrEnabled && requestedTag && !assigned) throw new ApiError(409, 'Prebuilt QR assignment is disabled for this event.');
+  if (event.prebuiltQrEnabled && !assigned && !requestedTag) {
+    return json({ status: 'needs_assignment', visitor: visitorFromRow(currentVisitor, actor), checkedAt: null });
+  }
+  const expectedTag = assigned?.token || requestedTag || '';
+  const assignments = requestedTag && !assigned ? [db.prepare(`
+    UPDATE prebuilt_qrs SET visitor_id = ?, status = 'assigned', assigned_at = ?, assigned_by = ?
+    WHERE token = ? AND event_id = ? AND status = 'available'
+      AND NOT EXISTS (SELECT 1 FROM prebuilt_qrs WHERE event_id = ? AND visitor_id = ?)
+      AND EXISTS (SELECT 1 FROM registrations r JOIN events e ON e.id = r.event_id
+        WHERE r.id = ? AND r.event_id = ? AND r.status = 'active' AND e.status NOT IN ('inactive', 'archived')
+        AND json_extract(e.settings, '$.prebuiltQrEnabled') = 1)
+  `).bind(visitor.id, now, actorId, requestedTag, eventId, eventId, visitor.id, visitor.id, eventId)] : [];
+  const results = await db.batch([
+    ...assignments,
     db.prepare(`
       INSERT INTO attendance (event_id, visitor_id, attendance_day, event_day, attempt_id, checked_at, captured_at, actor_id, desk)
       SELECT r.event_id, r.id, CASE json_extract(e.settings, '$.attendanceMode') WHEN 'daily' THEN ? ELSE '*' END,
         ?, ?, ?, ?, ?, ?
       FROM registrations r JOIN events e ON e.id = r.event_id
       WHERE r.id = ? AND r.event_id = ? AND r.status = 'active' AND e.status NOT IN ('inactive', 'archived')
+        AND ((COALESCE(json_extract(e.settings, '$.prebuiltQrEnabled'), 0) = 0 AND ? = '') OR EXISTS (
+          SELECT 1 FROM prebuilt_qrs q WHERE q.event_id = r.event_id AND q.visitor_id = r.id AND q.status = 'assigned' AND q.token = ?))
       ON CONFLICT (event_id, visitor_id, attendance_day) DO NOTHING
-    `).bind(day, day, id, now, capturedAt, actorId, desk, visitor.id, eventId),
+    `).bind(day, day, id, now, capturedAt, actorId, desk, visitor.id, eventId, expectedTag, expectedTag),
     db.prepare(`
       INSERT INTO scan_logs (id, event_id, visitor_id, event_day, outcome, scanned_at, captured_at, actor_id, desk)
       SELECT ?, r.event_id, r.id, ?, CASE
@@ -789,8 +836,10 @@ async function checkIn(db, event, body, actor) {
         WHEN r.status = 'cancelled' OR e.status IN ('inactive', 'archived') THEN 'cancelled'
         ELSE 'duplicate' END, ?, ?, ?, ?
       FROM registrations r JOIN events e ON e.id = r.event_id WHERE r.id = ? AND r.event_id = ?
+        AND ((COALESCE(json_extract(e.settings, '$.prebuiltQrEnabled'), 0) = 0 AND ? = '') OR EXISTS (
+          SELECT 1 FROM prebuilt_qrs q WHERE q.event_id = r.event_id AND q.visitor_id = r.id AND q.status = 'assigned' AND q.token = ?))
       RETURNING outcome
-    `).bind(id, day, id, now, capturedAt, actorId, desk, visitor.id, eventId),
+    `).bind(id, day, id, now, capturedAt, actorId, desk, visitor.id, eventId, expectedTag, expectedTag),
     db.prepare(`
       SELECT r.*, a.checked_at
       FROM registrations r JOIN events e ON e.id = r.event_id
@@ -799,10 +848,14 @@ async function checkIn(db, event, body, actor) {
       WHERE r.id = ? AND r.event_id = ?
     `).bind(day, visitor.id, eventId),
   ]);
+  const [inserted, logged, loaded] = results.slice(assignments.length);
+  if (!logged.results.length) throw new ApiError(409, 'The QR is unavailable or the event changed. Refresh and scan the visitor pass again.');
+  const handtag = await db.prepare("SELECT * FROM prebuilt_qrs WHERE event_id = ? AND visitor_id = ? AND status = 'assigned'").bind(eventId, visitor.id).first();
   const status = logged.results[0]?.outcome ?? (inserted.meta.changes ? 'verified' : 'invalid');
   const row = loaded.results[0];
   return json({
     status,
+    handtag: qrRecord(handtag),
     visitor: row ? visitorFromRow(row, actor) : null,
     checkedAt: ['verified', 'duplicate'].includes(status) ? row?.checked_at ?? null : null,
     attendanceDate: ['verified', 'duplicate'].includes(status) ? day : null,
@@ -922,6 +975,16 @@ function exportVisitors(db, event, params, actor) {
 async function handlePublicApi(request, db, segments, env, ctx) {
   const [kind, key, action] = segments;
   const method = request.method;
+  if (kind === 'public' && key && action === 'exhibitors') {
+    const row = await eventRow(db, key), event = eventFromRow(row);
+    if (row.slug !== key || !PUBLIC_STATUSES.includes(event.status) || !event.exhibitorsEnabled) throw new ApiError(404, 'Exhibitor registration is not available for this event.');
+    if (method === 'GET') return json({ event: { id: event.id, slug: event.slug, name: event.name, status: event.status, venue: event.venue,
+      startsOn: event.startsOn, endsOn: event.endsOn, fields: event.exhibitorFields, privacy: event.exhibitorPrivacy, approvalRequired: event.exhibitorApprovalRequired } });
+    if (method === 'POST') {
+      assertRegistrationOpen(event);
+      return registerExhibitor(request, env, event, row, await readBody(request), validateValues, ctx);
+    }
+  }
   if (kind === 'public' && key && !action && method === 'GET') {
     const row = await eventRow(db, key);
     const event = eventFromRow(row);
@@ -987,6 +1050,14 @@ async function handleEventApi(request, db, segments, params, actor, env, ctx) {
   const row = await eventRow(db, key);
   const event = eventFromRow(row);
   if (!canAccess(actor, event)) throw new ApiError(403, 'Access to this event is required.', 'forbidden');
+  if (route === 'exhibitors' && segments.length <= 5) {
+    requireManager(actor);
+    return manageExhibitors(request, env, event, actor, subkey, extra, { readBody, dateValue }, ctx);
+  }
+  if (route === 'qrs' && !extra) {
+    if (!(subkey === 'print' && request.method === 'POST') && !(subkey === 'templates' && request.method === 'GET')) requireManager(actor);
+    return handleQrInventory(request, db, event, actor, subkey, readBody);
+  }
   if (!route && method === 'GET') return json({ event, stats: await analyzeEvent(db, event, params) });
   if (!route && method === 'PATCH') {
     requireManager(actor);
@@ -1042,6 +1113,8 @@ export async function handleApi(request, env, actor, ctx) {
     if (segments.length > 3) throw new ApiError(404, 'This API route does not exist.', 'not_found');
     return await handlePublicApi(request, db, segments, env, ctx);
   } catch (error) {
+    if (error instanceof ExhibitorError) return json({ error: error.message }, error.status);
+    if (error instanceof QrError) return json({ error: error.message }, error.status);
     if (error instanceof ApiError) return json({ error: error.message, code: error.code }, error.status);
     if (error instanceof URIError) return json({ error: 'The link is invalid.', code: 'invalid_link' }, 400);
     console.error('EventFlow API failure:', error.message);
@@ -1606,7 +1679,7 @@ async function handleStorageApi(request, db, segments, actor, env) {
   }
   if (action === 'backup' && request.method === 'POST') {
     if (!cfg) throw new ApiError(503, 'AWS S3 storage is not configured.', 'storage_not_configured');
-    const [events, registrations, attendance, scanLogs, auditLogs, staff, notifications] = await db.batch([
+    const [events, registrations, attendance, scanLogs, auditLogs, staff, notifications, qrs, printJobs, printItems, printTemplates, exhibitorAccounts, exhibitors, exhibitorVisits, exhibitorEmails] = await db.batch([
       db.prepare('SELECT * FROM events ORDER BY created_at ASC'),
       db.prepare('SELECT * FROM registrations ORDER BY created_at ASC'),
       db.prepare('SELECT * FROM attendance ORDER BY checked_at ASC'),
@@ -1614,6 +1687,14 @@ async function handleStorageApi(request, db, segments, actor, env) {
       db.prepare('SELECT * FROM audit_logs ORDER BY created_at ASC'),
       db.prepare('SELECT * FROM eventflow_staff ORDER BY created_at ASC'),
       db.prepare('SELECT * FROM notification_logs ORDER BY created_at ASC'),
+      db.prepare('SELECT * FROM prebuilt_qrs ORDER BY event_id, number'),
+      db.prepare('SELECT * FROM qr_print_jobs ORDER BY created_at ASC'),
+      db.prepare('SELECT * FROM qr_print_items'),
+      db.prepare('SELECT * FROM qr_print_templates'),
+      db.prepare('SELECT * FROM exhibitor_accounts'),
+      db.prepare('SELECT * FROM exhibitors'),
+      db.prepare('SELECT * FROM exhibitor_visits'),
+      db.prepare('SELECT * FROM exhibitor_emails'),
     ]);
     const createdAt = new Date().toISOString();
     const snapshot = {
@@ -1627,6 +1708,11 @@ async function handleStorageApi(request, db, segments, actor, env) {
         auditLogs: auditLogs.results.length,
         staff: staff.results.length,
         notifications: notifications.results.length,
+        prebuiltQrs: qrs.results.length,
+        qrPrintJobs: printJobs.results.length,
+        qrPrintTemplates: printTemplates.results.length,
+        exhibitors: exhibitors.results.length,
+        exhibitorVisits: exhibitorVisits.results.length,
       },
       tables: {
         events: events.results,
@@ -1636,6 +1722,14 @@ async function handleStorageApi(request, db, segments, actor, env) {
         audit_logs: auditLogs.results,
         eventflow_staff: staff.results,
         notification_logs: notifications.results,
+        prebuilt_qrs: qrs.results,
+        qr_print_jobs: printJobs.results,
+        qr_print_items: printItems.results,
+        qr_print_templates: printTemplates.results,
+        exhibitor_accounts: exhibitorAccounts.results,
+        exhibitors: exhibitors.results,
+        exhibitor_visits: exhibitorVisits.results,
+        exhibitor_emails: exhibitorEmails.results,
       },
     };
     const payload = JSON.stringify(snapshot, null, 2);
