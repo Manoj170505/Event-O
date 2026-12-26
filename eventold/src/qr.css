@@ -1,0 +1,41 @@
+.ef-qr-settings { display:grid;grid-template-columns:1fr 1fr;gap:24px }
+.ef-qr-settings form {display:flex;flex-direction:column;align-items:flex-start;gap:14px}
+.ef-qr-settings input[type=number],.ef-qr-print-options input[type=number],.ef-qr-print-options select {padding:9px;border:1px solid #cbd9d0;border-radius:7px;max-width:140px;background:white;color:#183126}
+.ef-qr-counts {display:flex;flex-wrap:wrap;gap:16px;margin:16px 0}
+.ef-qr-counts span {background:#edf6ef;padding:16px 24px;border-radius:12px}
+.ef-qr-counts b {display:block;font-size:24px}
+.ef-qr-table {overflow-x:auto}.ef-qr-table table {width:100%;border-collapse:collapse;text-align:left}
+.ef-qr-table th,.ef-qr-table td {padding:12px;border-bottom:1px solid #e3ebe6}
+.ef-qr-feedback:empty,.ef-qr-error:empty {display:none}.ef-qr-error {color:#a52b2b}
+.ef-qr-print-dialog {width:min(1200px,95vw);max-height:94vh;padding:24px;border:0;border-radius:16px;color:#183126;font-family:Arial,sans-serif}
+.ef-qr-print-dialog::backdrop {background:#102c2180}
+.ef-qr-print-head,.ef-qr-print-actions {display:flex;justify-content:space-between;align-items:center;gap:16px}
+.ef-qr-print-head h2 {margin:0}.ef-qr-print-head p,.ef-qr-print-help {color:#53645a;font-size:14px}
+.ef-qr-print-options {display:flex;flex-wrap:wrap;gap:16px;padding:16px 0}
+.ef-qr-print-options label {display:flex;flex-direction:column;gap:6px;font-size:13px}
+.ef-qr-print-dialog iframe {display:block;width:100%;height:52vh;border:1px solid #d9e4dd;border-radius:8px;margin:16px 0;background:#e7ece9}
+.ef-qr-print-dialog button {padding:10px 16px;border:1px solid #cbd9d0;border-radius:8px;background:#197243;color:white;cursor:pointer}
+.ef-qr-print-dialog button:disabled {opacity:.5;cursor:wait}.ef-qr-print-dialog [data-error] {color:#a52b2b}
+.efd-qr-assignment {border:1px solid #d9e4dd;border-radius:10px;padding:14px;margin:12px 0;background:#f2f8f4}
+.efd-qr-assignment p {margin:8px 0}.efd-qr-assignment input {width:100%;padding:10px;margin:8px 0;border:1px solid #cbd9d0;border-radius:7px}
+@media(max-width:700px){.ef-qr-settings{grid-template-columns:1fr}.ef-qr-print-dialog{padding:14px}.ef-qr-table th,.ef-qr-table td{padding:8px}}
+.ef-qr-print-dialog [hidden] {display:none!important}
+.ef-qr-template-bar {display:flex;align-items:end;flex-wrap:wrap;gap:12px;padding:16px 0;border-bottom:1px solid #d9e4dd}
+.ef-qr-template-bar label {display:flex;flex-direction:column;gap:6px;font-size:13px}
+.ef-qr-template-bar select {padding:10px;border:1px solid #cbd9d0;border-radius:8px;background:white;color:#183126;min-width:150px}
+.ef-qr-template-bar [data-template-status] {font-size:13px;color:#53645a;align-self:center}
+.ef-qr-designer-form fieldset {border:1px solid #d9e4dd;border-radius:10px;margin:16px 0;padding:0 14px}
+.ef-qr-designer-form legend {font-size:14px;font-weight:bold;padding:0 6px}
+.ef-qr-designer-form .ef-qr-check {flex-direction:row;align-items:center;align-self:center}
+.ef-qr-designer-form input[type=file] {max-width:250px;font-size:13px}
+.ef-qr-design-editor {padding:14px;border-radius:12px;background:#eef3ef;overflow:hidden}
+.ef-qr-design-editor>p {font-size:13px;color:#53645a;margin:0 0 12px}
+.ef-qr-design-surface {position:relative;width:min(100%,760px);background:white;box-shadow:0 0 0 1px #bbcbbf;overflow:hidden;margin:8px auto;isolation:isolate}
+.ef-qr-design-surface>img {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;user-select:none}
+.ef-qr-print-dialog .ef-qr-anchor {position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:start;padding:0;border:0;border-radius:0;outline:2px solid #197243;background:white;color:black;cursor:grab;touch-action:none;user-select:none;overflow:hidden;line-height:1}
+.ef-qr-print-dialog .ef-qr-anchor:active {cursor:grabbing}
+.ef-qr-print-dialog .ef-qr-anchor:focus-visible {outline:3px solid #e09320;outline-offset:1px}
+.ef-qr-anchor svg {display:block;width:100%;flex:none;pointer-events:none}
+.ef-qr-anchor span {display:flex;align-items:center;justify-content:center;flex:1;width:100%;white-space:nowrap;pointer-events:none}
+.ef-qr-print-actions {position:sticky;bottom:-24px;padding:14px 0;background:white;border-top:1px solid #d9e4dd;z-index:2}
+@media(max-width:700px){.ef-qr-print-actions{bottom:-14px}.ef-qr-print-options{gap:12px}.ef-qr-design-editor{padding:12px}}
